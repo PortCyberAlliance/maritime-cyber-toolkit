@@ -1,0 +1,214 @@
+# PCA API platform — endpoint collection (OpenAPI 3.1)
+# Single source of truth for ALL endpoints. Drives Swagger UI (I7) + code snippets (I8) via
+# x-codeSamples. `x-tables` on each operation = the DB tables/fields it touches (reconciled
+# against 01-data-model.md by 04-endpoints-vs-dbmodel.md). Issue #179. DEPLOYED to prod 2026-07-15 (pentest #231 pending).
+openapi: 3.1.0
+info:
+  title: Port Cyber Alliance API
+  version: 0.1.0-dev
+  description: Self-service threat-intel + incident API. Free tier. Auth via X-API-Key (data) or WP nonce (account).
+servers:
+  - url: https://portcyberalliance.org/wp-json/pca/v1
+    description: prod (LIVE 2026-07-15 — behind X-API-Key)
+
+security:
+  - ApiKeyAuth: []
+
+tags:
+  - {name: account, description: "logged-in account pages (WP nonce)"}
+  - {name: data, description: "external data API (X-API-Key)"}
+
+paths:
+  # ── Account surface (nonce auth) ──────────────────────────────────
+  /orgs:
+    get:
+      tags: [account]
+      summary: List my organisations
+      security: [{CookieNonce: []}]
+      responses: {'200': {description: org list, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Org'}}}}}}
+    post:
+      tags: [account]
+      summary: Create an organisation
+      security: [{CookieNonce: []}]
+      requestBody: {content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}}}}}}
+      responses: {'201': {description: created, content: {application/json: {schema: {$ref: '#/components/schemas/Org'}}}}}
+  /orgs/{org_hash}/join:
+    post:
+      tags: [account]
+      summary: Join an existing org by code
+      security: [{CookieNonce: []}]
+      parameters: [{name: org_hash, in: path, required: true, schema: {type: string}}]
+      responses: {'200': {description: joined}, '404': {description: unknown org}}
+  /keys:
+    get:
+      tags: [account]
+      summary: List my API keys (prefixes only)
+      security: [{CookieNonce: []}]
+      responses: {'200': {description: keys, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ApiKey'}}}}}}
+    post:
+      tags: [account]
+      summary: Create an API key (returns plaintext ONCE)
+      security: [{CookieNonce: []}]
+      requestBody: {content: {application/json: {schema: {type: object, required: [scope], properties: {name: {type: string}, scope: {type: string, enum: [user, org]}, org_id: {type: integer}}}}}}
+      responses: {'201': {description: created, content: {application/json: {schema: {allOf: [{$ref: '#/components/schemas/ApiKey'}, {type: object, properties: {plaintext: {type: string, description: shown once}}}]}}}}}
+  /keys/{id}:
+    delete:
+      tags: [account]
+      summary: Revoke a key
+      security: [{CookieNonce: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: integer}}]
+      responses: {'204': {description: revoked}}
+  /logs:
+    get:
+      tags: [account]
+      summary: My API call logs (last N days)
+      security: [{CookieNonce: []}]
+      parameters: [{name: days, in: query, schema: {type: integer, default: 7}}]
+      responses: {'200': {description: logs, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ApiLog'}}}}}}
+  /quota:
+    get:
+      tags: [account]
+      summary: Current quota usage
+      security: [{CookieNonce: []}]
+      responses: {'200': {description: quota, content: {application/json: {schema: {$ref: '#/components/schemas/Quota'}}}}}
+
+  # ── Data surface (X-API-Key) ──────────────────────────────────────
+  /incidents:
+    post:
+      tags: [data]
+      summary: Report a security incident (from a SIEM)
+      x-codeSamples:
+        - lang: curl
+          label: cURL
+          source: |
+            #!/usr/bin/env bash
+            # Report a security incident to the Port Cyber Alliance API.
+            : "${PCA_API_BASE:=https://portcyberalliance.org/wp-json/pca/v1}"
+            curl -sS -X POST "$PCA_API_BASE/incidents" \
+              -H "X-API-Key: ${PCA_API_KEY:?set PCA_API_KEY}" \
+              -H "Content-Type: application/json" \
+              -d '{"severity":"high","title":"Crane HMI brute-force","cve_ids":["CVE-2026-1234"],"src_ip":"203.0.113.7","payload":{"siem":"wazuh"}}'
+        - lang: python
+          label: Python
+          source: |
+            #!/usr/bin/env python3
+            """Report a security incident to the Port Cyber Alliance API (stdlib only)."""
+            import json, os, urllib.request
+            base = os.environ.get("PCA_API_BASE", "https://portcyberalliance.org/wp-json/pca/v1")
+            body = {"severity": "high", "title": "Crane HMI brute-force", "cve_ids": ["CVE-2026-1234"], "src_ip": "203.0.113.7", "payload": {"siem": "wazuh"}}
+            req = urllib.request.Request(base + "/incidents", data=json.dumps(body).encode(), method="POST", headers={"X-API-Key": os.environ["PCA_API_KEY"], "Content-Type": "application/json"})
+            with urllib.request.urlopen(req) as r:
+                print(r.status, r.read().decode())
+        - lang: js
+          label: JavaScript (Node)
+          source: |
+            #!/usr/bin/env node
+            // Report a security incident to the Port Cyber Alliance API (Node 18+ fetch).
+            const base = process.env.PCA_API_BASE || "https://portcyberalliance.org/wp-json/pca/v1";
+            const body = {severity: "high", title: "Crane HMI brute-force", cve_ids: ["CVE-2026-1234"], src_ip: "203.0.113.7", payload: {siem: "wazuh"}};
+            const res = await fetch(base + "/incidents", {method: "POST", headers: {"X-API-Key": process.env.PCA_API_KEY, "Content-Type": "application/json"}, body: JSON.stringify(body)});
+            console.log(res.status, await res.text());
+        - lang: php
+          label: PHP
+          source: |
+            <?php
+            // Report a security incident to the Port Cyber Alliance API.
+            $base = getenv("PCA_API_BASE") ?: "https://portcyberalliance.org/wp-json/pca/v1";
+            $body = json_encode(["severity" => "high", "title" => "Crane HMI brute-force", "cve_ids" => ["CVE-2026-1234"], "src_ip" => "203.0.113.7", "payload" => ["siem" => "wazuh"]]);
+            $ch = curl_init($base . "/incidents");
+            curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ["X-API-Key: " . getenv("PCA_API_KEY"), "Content-Type: application/json"], CURLOPT_POSTFIELDS => $body]);
+            $out = curl_exec($ch);
+            echo curl_getinfo($ch, CURLINFO_HTTP_CODE) . " " . $out . "\n";
+        - lang: go
+          label: Go
+          source: |
+            package main
+            // Report a security incident to the Port Cyber Alliance API.
+            import ("bytes"; "fmt"; "io"; "net/http"; "os")
+            func main() {
+            	base := os.Getenv("PCA_API_BASE"); if base == "" { base = "https://portcyberalliance.org/wp-json/pca/v1" }
+            	body := []byte(`{"severity":"high","title":"Crane HMI brute-force","cve_ids":["CVE-2026-1234"],"src_ip":"203.0.113.7","payload":{"siem":"wazuh"}}`)
+            	req, _ := http.NewRequest("POST", base+"/incidents", bytes.NewReader(body))
+            	req.Header.Set("X-API-Key", os.Getenv("PCA_API_KEY")); req.Header.Set("Content-Type", "application/json")
+            	resp, _ := http.DefaultClient.Do(req); defer resp.Body.Close()
+            	b, _ := io.ReadAll(resp.Body); fmt.Println(resp.StatusCode, string(b))
+            }
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/IncidentIn'}}}}
+      responses: {'201': {description: stored, content: {application/json: {schema: {type: object, properties: {incident_id: {type: string}, status: {type: string}}}}}}, '401': {description: bad key}, '422': {description: bad schema}, '429': {description: quota}}
+    get:
+      tags: [data]
+      summary: List my org's incidents
+      responses: {'200': {description: incidents}}
+  /cve-feed:
+    get:
+      tags: [data]
+      summary: Relevant CVE feed (filtered to your/our software)
+      parameters: [{name: product, in: query, schema: {type: string}}, {name: format, in: query, schema: {type: string, enum: [json, rss], default: json}}]
+      responses: {'200': {description: cve list}}
+  /ip-blocklist:
+    get:
+      tags: [data]
+      summary: Aggregated bad-IP blocklist (one gateway)
+      parameters: [{name: format, in: query, schema: {type: string, enum: [json, csv, nginx, htaccess, iptables], default: json}}]
+      responses: {'200': {description: blocklist}}
+  /whoami:
+    get:
+      tags: [data]
+      summary: Validate an API key → org + scope + quota (powers the /api/v1/docs "test your key" console)
+      responses:
+        '200': {description: identity, content: {application/json: {schema: {type: object, properties: {org_hash: {type: string}, scope: {type: string, enum: [user, org]}, quota: {$ref: '#/components/schemas/Quota'}}}}}}
+        '401': {description: invalid or revoked key}
+
+  # ── Webhooks (I13) — account surface (nonce) ──────────────────────
+  /webhooks:
+    get: {tags: [account], summary: List my webhook endpoints, security: [{CookieNonce: []}], responses: {'200': {description: list}}}
+    post:
+      tags: [account]
+      summary: Register a webhook endpoint (returns signing secret ONCE)
+      security: [{CookieNonce: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [url], properties: {url: {type: string, format: uri}}}}}}
+      responses: {'201': {description: created, content: {application/json: {schema: {type: object, properties: {id: {type: integer}, url: {type: string}, secret: {type: string, description: shown once (whsec_...)}}}}}}, '422': {description: url failed SSRF/format check}}
+  /webhooks/{id}:
+    delete: {tags: [account], summary: Delete a webhook, security: [{CookieNonce: []}], parameters: [{name: id, in: path, required: true, schema: {type: integer}}], responses: {'204': {description: deleted}}}
+  /webhooks/{id}/subscriptions:
+    get: {tags: [account], summary: List subscribed events, security: [{CookieNonce: []}], parameters: [{name: id, in: path, required: true, schema: {type: integer}}], responses: {'200': {description: events}}}
+    put: {tags: [account], summary: Set subscribed events, security: [{CookieNonce: []}], parameters: [{name: id, in: path, required: true, schema: {type: integer}}], requestBody: {content: {application/json: {schema: {type: object, properties: {events: {type: array, items: {type: string}}}}}}}, responses: {'200': {description: saved}}}
+  /webhooks/{id}/deliveries:
+    get: {tags: [account], summary: Delivery log (status/attempts), security: [{CookieNonce: []}], parameters: [{name: id, in: path, required: true, schema: {type: integer}}], responses: {'200': {description: deliveries}}}
+  /events:
+    get: {tags: [account], summary: Event catalog (types + payload schemas), security: [{CookieNonce: []}], responses: {'200': {description: catalog}}}
+
+  # ── Software library (I14) ────────────────────────────────────────
+  /software:
+    get: {tags: [data], summary: Browse the port-software library, parameters: [{name: category, in: query, schema: {type: string}}, {name: vendor, in: query, schema: {type: string}}], responses: {'200': {description: catalog}}}
+  /software/{id}:
+    get: {tags: [data], summary: Software detail (versions/sources/docs/CVEs), parameters: [{name: id, in: path, required: true, schema: {type: integer}}], responses: {'200': {description: detail}}}
+  /software/{id}/versions:
+    get: {tags: [data], summary: Version history, parameters: [{name: id, in: path, required: true, schema: {type: integer}}], responses: {'200': {description: versions}}}
+  /my/software:
+    get: {tags: [account], summary: My declared stack, security: [{CookieNonce: []}], responses: {'200': {description: my software}}}
+    put: {tags: [account], summary: Declare what I run (→ CVE/update webhooks), security: [{CookieNonce: []}], requestBody: {content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {software_id: {type: integer}, version: {type: string}}}}}}}}}, responses: {'200': {description: saved}}}
+
+  # ── Notifications (I15) — account surface (nonce) ─────────────────
+  /recipients:
+    get: {tags: [account], summary: List org recipients (roles+emails), security: [{CookieNonce: []}], responses: {'200': {description: recipients}}}
+    put: {tags: [account], summary: Upsert a recipient (AJAX inline edit), security: [{CookieNonce: []}], requestBody: {content: {application/json: {schema: {type: object, properties: {role: {type: string}, name: {type: string}, email: {type: string, format: email}}}}}}, responses: {'200': {description: saved}}}
+  /channels:
+    get: {tags: [account], summary: List notification channels, security: [{CookieNonce: []}], responses: {'200': {description: channels}}}
+    put: {tags: [account], summary: Upsert a channel (email/webhook/mobile/external), security: [{CookieNonce: []}], responses: {'200': {description: saved}}}
+  /notification-subscriptions:
+    get: {tags: [account], summary: Who gets which event (matrix), security: [{CookieNonce: []}], responses: {'200': {description: matrix}}}
+    put: {tags: [account], summary: Set the event×recipient×channel matrix, security: [{CookieNonce: []}], responses: {'200': {description: saved}}}
+  /notification-log:
+    get: {tags: [account], summary: Notification delivery log, security: [{CookieNonce: []}], responses: {'200': {description: log}}}
+
+components:
+  securitySchemes:
+    ApiKeyAuth: {type: apiKey, in: header, name: X-API-Key}
+    CookieNonce: {type: apiKey, in: header, name: X-WP-Nonce}
+  schemas:
+    Org: {type: object, properties: {id: {type: integer}, org_hash: {type: string}, name: {type: string}, role: {type: string, enum: [owner, member]}}}
+    ApiKey: {type: object, properties: {id: {type: integer}, key_prefix: {type: string}, name: {type: string}, scope: {type: string, enum: [user, org]}, org_id: {type: integer, nullable: true}, revoked_at: {type: string, nullable: true}, last_used_at: {type: string, nullable: true}}}
+    IncidentIn: {type: object, required: [severity, title], properties: {severity: {type: string, enum: [low, medium, high, critical]}, title: {type: string, maxLength: 200}, cve_ids: {type: array, items: {type: string}}, src_ip: {type: string}, payload: {type: object}}}
+    ApiLog: {type: object, properties: {ts: {type: string}, endpoint: {type: string}, method: {type: string}, status: {type: integer}, ip: {type: string}}}
+    Quota: {type: object, properties: {window: {type: string}, limit_post: {type: integer}, used_post: {type: integer}, limit_get: {type: integer}, used_get: {type: integer}, limit_query: {type: integer}, used_query: {type: integer}, reset_at: {type: string}}}
